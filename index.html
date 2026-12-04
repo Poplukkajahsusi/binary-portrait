@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Binary Portrait</title>
+
+  <!-- Crisp monospace for binary digits -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =========================================================================
+       BASE & ATMOSPHERE
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Main interactive 3D stage */
+    #stage-wrapper {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      perspective: 1150px;
+      overflow: hidden;
+      background: #000000;
+    }
+
+    #portrait-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    /* Stacked canvases: subtle glowing portrait base + WebGL micro-binary layer */
+    #photo-canvas,
+    #binary-canvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #photo-canvas {
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    #binary-canvas {
+      z-index: 2;
+      cursor: crosshair;
+    }
+
+    /* Subtle radial vignette to deepen the pitch-black void */
+    .vignette-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: radial-gradient(
+        circle at 50% 54%,
+        rgba(0, 0, 0, 0) 36%,
+        rgba(0, 0, 0, 0.44) 75%,
+        rgba(0, 0, 0, 0.88) 100%
+      );
+    }
+
+    /* Ultra-fine animated film grain overlay */
+    #grain-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 6;
+      opacity: 0.065;
+      mix-blend-mode: screen;
+    }
+
+    /* =========================================================================
+       SUBTLE INTERACTION HINT (BOTTOM CENTER)
+       ========================================================================= */
+    #hint-bar {
+      position: fixed;
+      bottom: clamp(14px, 2.4vh, 26px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 12;
+      pointer-events: none;
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      font-size: clamp(9px, 1.05vw, 11px);
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.34);
+      white-space: nowrap;
+      transition: opacity 1.4s ease;
+    }
+
+    #hint-bar.faded {
+      opacity: 0;
+    }
+
+    /* =========================================================================
+       MINIMALIST DISCREET CONTROLS (BOTTOM RIGHT)
+       ========================================================================= */
+    .controls-cluster {
+      position: fixed;
+      bottom: clamp(12px, 2.2vh, 22px);
+      right: clamp(12px, 2.2vw, 24px);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 7px;
+      border-radius: 999px;
+      background: rgba(14, 14, 14, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      opacity: 0.26;
+      transition: opacity 0.35s ease, background 0.35s ease, border-color 0.35s ease;
+    }
+
+    .controls-cluster:hover,
+    .controls-cluster:focus-within {
+      opacity: 0.94;
+      background: rgba(16, 16, 16, 0.82);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.8);
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      font-size: 10px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 6px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.2s ease, color 0.2s ease, transform 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: #ffffff;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ctrl-btn svg {
+      width: 12px;
+      height: 12px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .ctrl-divider {
+      width: 1px;
+      height: 14px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .bits-readout {
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: rgba(255, 255, 255, 0.45);
+      padding: 0 7px 0 8px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    #photo-upload {
+      display: none;
+    }
+
+    /* Graceful fallback message box (never uses alert()) */
+    #status-toast {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 30;
+      padding: 18px 26px;
+      border-radius: 16px;
+      background: rgba(14, 14, 14, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-align: center;
+      max-width: 350px;
+      line-height: 1.65;
+      display: none;
+    }
+
+    #status-toast button {
+      margin-top: 12px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    @media (max-width: 680px) {
+      .ctrl-label {
+        display: none;
+      }
+      .ctrl-btn {
+        padding: 7px 8px;
+      }
+      #hint-bar {
+        bottom: 60px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================================
+       3D PERSPECTIVE PORTRAIT STAGE
+       ========================================================================= -->
+  <main id="stage-wrapper">
+    <div id="portrait-stage">
+      <canvas id="photo-canvas"></canvas>
+      <canvas id="binary-canvas"></canvas>
+    </div>
+  </main>
+
+  <!-- Vignette & ultra-fine film grain overlays -->
+  <div class="vignette-overlay"></div>
+  <canvas id="grain-canvas"></canvas>
+
+  <!-- Quiet interaction hint -->
+  <div id="hint-bar">Move to tilt &middot; Click to scatter &middot; Scroll to zoom</div>
+
+  <!-- Minimalist discreet controls (bottom-right) -->
+  <nav class="controls-cluster" aria-label="Portrait controls">
+    <span class="bits-readout" id="bits-readout">0 bits</span>
+
+    <div class="ctrl-divider"></div>
+
+    <button id="btn-density" class="ctrl-btn" title="Cycle Density: Nano-Ultra / Atomic-Max / Micro-HD / Fine">
+      <svg viewBox="0 0 24 24">
+        <rect x="3" y="3" width="4" height="4" rx="0.5"></rect>
+        <rect x="10" y="3" width="4" height="4" rx="0.5"></rect>
+        <rect x="17" y="3" width="4" height="4" rx="0.5"></rect>
+        <rect x="3" y="10" width="4" height="4" rx="0.5"></rect>
+        <rect x="10" y="10" width="4" height="4" rx="0.5"></rect>
+        <rect x="17" y="10" width="4" height="4" rx="0.5"></rect>
+        <rect x="3" y="17" width="4" height="4" rx="0.5"></rect>
+        <rect x="10" y="17" width="4" height="4" rx="0.5"></rect>
+        <rect x="17" y="17" width="4" height="4" rx="0.5"></rect>
+      </svg>
+      <span class="ctrl-label" id="density-label">Nano-Ultra</span>
+    </button>
+
+    <div class="ctrl-divider"></div>
+
+    <button id="btn-mode" class="ctrl-btn" title="Cycle Color Mode: Mono Glow / Soft Color / Vivid Color">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path>
+      </svg>
+      <span class="ctrl-label" id="mode-label">Mono Glow</span>
+    </button>
+
+    <div class="ctrl-divider"></div>
+
+    <button id="btn-zoom" class="ctrl-btn" title="Cycle Zoom (1.0x / 4.0x / 8.5x)">
+      <svg viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        <line x1="11" y1="8" x2="11" y2="14"></line>
+        <line x1="8" y1="11" x2="14" y2="11"></line>
+      </svg>
+      <span class="ctrl-label" id="zoom-label">1.0x</span>
+    </button>
+
+    <div class="ctrl-divider"></div>
+
+    <button id="btn-replay" class="ctrl-btn" title="Replay opening reveal">
+      <svg viewBox="0 0 24 24">
+        <polyline points="1 4 1 10 7 10"></polyline>
+        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+      </svg>
+      <span class="ctrl-label">Replay</span>
+    </button>
+
+    <div class="ctrl-divider"></div>
+
+    <button id="btn-upload" class="ctrl-btn" title="Load another portrait image">
+      <svg viewBox="0 0 24 24">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+      <span class="ctrl-label">Photo</span>
+    </button>
+    <input type="file" id="photo-upload" accept="image/*" />
+  </nav>
+
+  <!-- Graceful fallback message if the default PNG cannot be fetched -->
+  <div id="status-toast">
+    <div id="status-text">Could not load the portrait image automatically.</div>
+    <button id="status-upload-btn">Choose Portrait Image</button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =======================================================================
+         CONFIGURATION, PRESETS & STATE
+         ======================================================================= */
+      const IMAGE_CANDIDATES = [
+        'watermarked_img_10191984444914368791.png',
+        '90a3f2a9.png',
+      ];
+
+      const COLOR_MODES = [
+        { id: 0, label: 'Mono Glow' },
+        { id: 1, label: 'Soft Color' },
+        { id: 2, label: 'Vivid Color' },
+      ];
+
+      // Sub-CSS-pixel microscopic density presets (5-6x smaller digits, 100% GPU-driven)
+      const DENSITY_PRESETS = [
+        {
+          id: 'nano-ultra',
+          label: 'Nano-Ultra',
+          stepDesktop: 0.42,
+          stepMobile: 0.65,
+          sizeMult: 1.04,
+          maxDesktop: 880000,
+          maxMobile: 360000,
+        },
+        {
+          id: 'atomic-max',
+          label: 'Atomic-Max',
+          stepDesktop: 0.30,
+          stepMobile: 0.48,
+          sizeMult: 1.02,
+          maxDesktop: 1350000,
+          maxMobile: 520000,
+        },
+        {
+          id: 'micro-hd',
+          label: 'Micro-HD',
+          stepDesktop: 0.88,
+          stepMobile: 1.15,
+          sizeMult: 1.10,
+          maxDesktop: 320000,
+          maxMobile: 180000,
+        },
+        {
+          id: 'fine',
+          label: 'Fine',
+          stepDesktop: 1.9,
+          stepMobile: 2.3,
+          sizeMult: 1.14,
+          maxDesktop: 120000,
+          maxMobile: 80000,
+        },
+      ];
+
+      const MAX_SHOCKS = 4;
+
+      const CONFIG = {
+        alphaBoundsThreshold: 20,
+        alphaSampleThreshold: 24,
+        revealDurationSec: 2.5,
+        shockDurationSec: 3.4,
+        tiltMaxDeg: 7.0,
+        parallaxStrength: 24,
+        cursorBoostRadius: 135,
+        photoBaseOpacity: 0.06, // Whisper-subtle base glow so ultra-dense binaries carry all precision
+        mouseLerp: 0.075,
+        zoomLerp: 0.11,
+        minZoom: 1.0,
+        maxZoom: 14.0,
+      };
+
+      const state = {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 3),
+
+        // Source & cropped offscreen portrait canvases
+        sourceImg: null,
+        monoPhotoCanvas: document.createElement('canvas'),
+        colorPhotoCanvas: document.createElement('canvas'),
+        portraitRect: { x: 0, y: 0, w: 0, h: 0 },
+
+        // Active presets
+        colorModeIdx: 0,
+        densityIdx: 0,
+
+        // Particle count & static GPU attribute arrays
+        count: 0,
+        stepCss: 0.42,
+        pointSizeCss: 0.44,
+        homeData: null,
+        metaData: null,
+        colorData: null,
+        flipData: null,
+        randData: null,
+
+        // Reveal & multi-shockwave GPU state
+        revealStartSec: 0,
+        revealProgress: 0,
+        shocks: Array.from({ length: MAX_SHOCKS }, () => ({
+          x: 0,
+          y: 0,
+          startSec: -999,
+        })),
+        nextShockIdx: 0,
+        photoOpacityCurrent: 0,
+
+        // Interactive zoom state
+        targetZoom: 1.0,
+        zoom: 1.0,
+        targetZoomCenterX: window.innerWidth * 0.5,
+        targetZoomCenterY: window.innerHeight * 0.5,
+        zoomCenterX: window.innerWidth * 0.5,
+        zoomCenterY: window.innerHeight * 0.5,
+
+        // Pointer & 3D parallax state
+        pointerX: window.innerWidth * 0.5,
+        pointerY: window.innerHeight * 0.5,
+        normX: 0,
+        normY: 0,
+        smoothNormX: 0,
+        smoothNormY: 0,
+        pointerInside: false,
+        hasInteracted: false,
+
+        // Rendering backend
+        useWebGL: false,
+      };
+
+      /* =======================================================================
+         DOM REFERENCES
+         ======================================================================= */
+      const photoCanvas = document.getElementById('photo-canvas');
+      const photoCtx = photoCanvas.getContext('2d');
+      const binaryCanvas = document.getElementById('binary-canvas');
+      const stageEl = document.getElementById('portrait-stage');
+      const grainCanvas = document.getElementById('grain-canvas');
+      const grainCtx = grainCanvas.getContext('2d');
+      const hintBar = document.getElementById('hint-bar');
+
+      const bitsReadout = document.getElementById('bits-readout');
+      const btnMode = document.getElementById('btn-mode');
+      const modeLabel = document.getElementById('mode-label');
+      const btnDensity = document.getElementById('btn-density');
+      const densityLabel = document.getElementById('density-label');
+      const btnZoom = document.getElementById('btn-zoom');
+      const zoomLabel = document.getElementById('zoom-label');
+      const btnReplay = document.getElementById('btn-replay');
+      const btnUpload = document.getElementById('btn-upload');
+      const photoUpload = document.getElementById('photo-upload');
+      const statusToast = document.getElementById('status-toast');
+      const statusText = document.getElementById('status-text');
+      const statusUploadBtn = document.getElementById('status-upload-btn');
+
+      /* =======================================================================
+         100% GPU-DRIVEN WEBGL MICRO-BINARY ENGINE (ANALYTICAL SDF GLYPHS)
+         ======================================================================= */
+      let gl = null;
+      let glProgram = null;
+      let glBuffers = null;
+      let glUniforms = {};
+      let glAttribs = {};
+      let fallbackCtx = null;
+
+      const VERT_SRC = `
+        precision highp float;
+
+        attribute vec2 a_home;   // x, y in CSS pixels
+        attribute vec4 a_meta;   // x: z-depth, y: enhancedLum, z: normRow, w: phase
+        attribute vec4 a_color;  // rgb: 0..1, a: baseAlpha
+        attribute vec2 a_flip;   // x: flipRate, y: revealJitter
+        attribute vec2 a_rand;   // x: angleJitter (-1..1), y: speedScale (0.5..1.5)
+
+        uniform vec2 u_resolution;
+        uniform float u_dpr;
+        uniform float u_time;
+        uniform float u_stepCss;
+        uniform float u_pointSize;
+        uniform float u_revealProgress;
+        uniform vec2 u_parallax;
+        uniform vec2 u_pointer;
+        uniform float u_pointerActive;
+        uniform float u_cursorRadius;
+        uniform int u_colorMode;
+        uniform float u_zoom;
+        uniform vec2 u_zoomCenter;
+        uniform vec3 u_shocks[4]; // x, y (CSS px in unzoomed space), z: elapsedSec (< 0 if inactive)
+
+        varying vec4 v_color;
+        varying float v_digit;
+        varying float v_pointSizePx;
+
+        void main() {
+          float z = a_meta.x;
+          float lum = a_meta.y;
+          float normRow = a_meta.z;
+          float phase = a_meta.w;
+          float flipRate = a_flip.x;
+          float revealJitter = a_flip.y;
+
+          // 1. Cascading top-to-bottom opening reveal
+          float revealThreshold = normRow * 0.76 + revealJitter;
+          float localReveal = clamp((u_revealProgress - revealThreshold) / 0.24, 0.0, 1.0);
+          float easeReveal = 1.0 - pow(1.0 - localReveal, 3.0);
+
+          if (localReveal <= 0.002) {
+            gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+            gl_PointSize = 0.0;
+            v_color = vec4(0.0);
+            v_digit = 0.0;
+            v_pointSizePx = 0.0;
+            return;
+          }
+
+          // Subtle drop-in offset during initial reveal
+          vec2 pos = a_home;
+          pos.x += (1.0 - easeReveal) * a_rand.x * 22.0;
+          pos.y -= (1.0 - easeReveal) * (18.0 + a_rand.y * 28.0);
+
+          // 2. Multi-shockwave GPU scatter + elastic damped spring reform
+          float totalBurst = 0.0;
+          float zBurst = 0.0;
+
+          for (int i = 0; i < 4; i++) {
+            float dt = u_shocks[i].z;
+            if (dt > 0.0 && dt < 3.4) {
+              vec2 delta = a_home - u_shocks[i].xy;
+              float dist = length(delta) + 0.001;
+              float maxDist = length(u_resolution) * 0.58;
+              float proximity = clamp(1.42 - dist / maxDist, 0.35, 1.42);
+
+              // Smooth radial explosion + elastic damped spring return
+              float env = dt * exp(-dt * 1.95) * 4.4;
+              float springRing = 1.0 - 0.14 * sin(dt * 7.2) * exp(-dt * 1.4);
+              float disp = env * springRing * proximity * (95.0 + a_rand.y * 155.0);
+
+              float baseAngle = atan(delta.y, delta.x) + a_rand.x * 0.58;
+              // Curl / orbital turbulence while airborne
+              float curlAngle = baseAngle + sin(dt * 3.8 + phase) * 0.32 * env;
+
+              pos.x += cos(curlAngle) * disp;
+              pos.y += sin(curlAngle) * disp;
+              zBurst += env * (a_rand.x * 0.9 + 0.45);
+              totalBurst += clamp(env * 0.75, 0.0, 1.0);
+            }
+          }
+
+          // 3. 3D depth parallax displacement
+          pos += u_parallax * (z + zBurst * 0.65);
+
+          // 4. Interactive zoom transform around u_zoomCenter
+          vec2 zoomedPos = (pos - u_zoomCenter) * u_zoom + u_zoomCenter;
+
+          // 5. Continuous asynchronous 0/1 flipping (accelerated during shockwave)
+          float effectiveTime = u_time * (flipRate + totalBurst * 5.8) + phase * 3.7;
+          v_digit = mod(floor(effectiveTime), 2.0);
+
+          // 6. Atmospheric shimmer wave + highlight micro-glints
+          float shimmer = 0.85 + 0.15 * sin(u_time * 2.15 - pos.y * 0.014 - pos.x * 0.009 + phase);
+          float glintWave = sin(u_time * (2.5 + flipRate * 0.95) + phase * 13.1);
+          float glint = smoothstep(0.968, 1.0, glintWave) * (0.28 + 0.36 * lum);
+
+          // 7. Localized cursor magnetic luminance boost
+          float cursorBoost = 0.0;
+          if (u_pointerActive > 0.5 && totalBurst < 0.3) {
+            float d = distance(zoomedPos, u_pointer);
+            if (d < u_cursorRadius) {
+              float t = 1.0 - (d / u_cursorRadius);
+              cursorBoost = t * t * 0.36;
+            }
+          }
+
+          float burstGlow = totalBurst * 0.34;
+          float rawAlpha = clamp((a_color.a * shimmer + glint + cursorBoost + burstGlow) * easeReveal, 0.0, 1.0);
+
+          // Scale point size with native Retina DPR & active zoom (down to 1 physical pixel)
+          float ptPx = u_pointSize * u_dpr * u_zoom * (0.90 + 0.20 * lum);
+          gl_PointSize = max(1.0, ptPx);
+          v_pointSizePx = gl_PointSize;
+
+          // Optical sub-pixel density compensation: prevents shadow washout when
+          // multiple microscopic particles map to the same physical pixel at 1x zoom
+          float effSpacingPx = max(0.15, u_stepCss * u_dpr * u_zoom);
+          float overlap = max(1.0, gl_PointSize / effSpacingPx);
+          float stackLayers = clamp(overlap * overlap, 1.0, 10.0);
+          float alpha = 1.0 - pow(max(0.001, 1.0 - rawAlpha), 1.0 / stackLayers);
+
+          // 8. Color Modes: 0 = Mono Glow, 1 = Soft Color, 2 = Vivid Color
+          vec3 rgb;
+          if (u_colorMode == 0) {
+            float shade = clamp(0.68 + lum * 0.32 + (glint + cursorBoost + burstGlow) * 0.35, 0.0, 1.0);
+            rgb = vec3(shade, shade, min(1.0, shade + 0.028));
+          } else if (u_colorMode == 1) {
+            vec3 soft = mix(vec3(lum * 0.94 + 0.12), a_color.rgb * 0.92 + 0.14, 0.62);
+            rgb = clamp(soft + vec3(glint + cursorBoost + burstGlow) * 0.34, 0.0, 1.0);
+          } else {
+            rgb = clamp(a_color.rgb * 1.18 + 0.05 + vec3(glint + cursorBoost + burstGlow) * 0.32, 0.0, 1.0);
+          }
+
+          v_color = vec4(rgb, alpha);
+
+          // Convert CSS pixel coordinates to WebGL clip space [-1, 1]
+          vec2 clipPos = (zoomedPos / u_resolution) * 2.0 - 1.0;
+          gl_Position = vec4(clipPos.x, -clipPos.y, 0.0, 1.0);
+        }
+      `;
+
+      // Dual-regime analytical SDF '0' and '1' glyphs — crisp at 1px and razor-sharp up to 14x zoom
+      const FRAG_SRC = `
+        precision mediump float;
+
+        varying vec4 v_color;
+        varying float v_digit;
+        varying float v_pointSizePx;
+
+        // Signed distance to a rounded segment from a to b
+        float sdSegment(vec2 p, vec2 a, vec2 b) {
+          vec2 pa = p - a, ba = b - a;
+          float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+          return length(pa - ba * h);
+        }
+
+        void main() {
+          if (v_color.a < 0.015) discard;
+
+          // Center point coordinates in [-0.5, 0.5]
+          vec2 p = gl_PointCoord - 0.5;
+
+          // Regime A (microscopic 1px - 2.3px): crisp sub-pixel binary micro-dot
+          // modulated subtly by '0' (fuller ring energy) vs '1' (tighter bright core)
+          float r2 = dot(p, p);
+          float microMask = v_digit < 0.5
+            ? (1.0 - smoothstep(0.10, 0.25, r2)) * 0.92
+            : (1.0 - smoothstep(0.05, 0.22, p.x * p.x * 1.9 + p.y * p.y * 0.85)) * 1.08;
+
+          // Regime B (>= 2.2px, and crystal-clear on zoom): analytical SDF '0' and '1'
+          float stroke = mix(0.11, 0.062, clamp((v_pointSizePx - 2.5) / 14.0, 0.0, 1.0));
+          float aa = max(0.032, 1.05 / max(v_pointSizePx, 2.0));
+
+          float d;
+          if (v_digit < 0.5) {
+            // Digit '0': crisp geometric oval ring
+            vec2 q = vec2(p.x * 1.48, p.y * 1.02);
+            d = abs(length(q) - 0.31) - stroke;
+          } else {
+            // Digit '1': vertical stem + subtle top serif + clean base bar
+            float stem = sdSegment(p, vec2(0.02, -0.34), vec2(0.02, 0.34));
+            float serif = sdSegment(p, vec2(0.02, -0.34), vec2(-0.15, -0.20));
+            float base = sdSegment(p, vec2(-0.14, 0.34), vec2(0.18, 0.34));
+            d = min(stem, min(serif, base)) - stroke;
+          }
+
+          float sdfMask = 1.0 - smoothstep(-aa, aa, d);
+          float sdfBlend = smoothstep(1.6, 2.8, v_pointSizePx);
+          float glyphMask = clamp(mix(microMask, sdfMask, sdfBlend), 0.0, 1.0);
+
+          float finalAlpha = glyphMask * v_color.a;
+          if (finalAlpha < 0.015) discard;
+
+          gl_FragColor = vec4(v_color.rgb * finalAlpha, finalAlpha);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function initWebGL() {
+        try {
+          gl =
+            binaryCanvas.getContext('webgl', {
+              alpha: true,
+              antialias: false,
+              premultipliedAlpha: true,
+              powerPreference: 'high-performance',
+            }) ||
+            binaryCanvas.getContext('experimental-webgl', {
+              alpha: true,
+              antialias: false,
+              premultipliedAlpha: true,
+            });
+        } catch (e) {
+          gl = null;
+        }
+
+        if (!gl) {
+          state.useWebGL = false;
+          fallbackCtx = binaryCanvas.getContext('2d');
+          return;
+        }
+
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) {
+          state.useWebGL = false;
+          fallbackCtx = binaryCanvas.getContext('2d');
+          return;
+        }
+
+        glProgram = gl.createProgram();
+        gl.attachShader(glProgram, vs);
+        gl.attachShader(glProgram, fs);
+        gl.linkProgram(glProgram);
+        if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+          state.useWebGL = false;
+          fallbackCtx = binaryCanvas.getContext('2d');
+          return;
+        }
+
+        gl.useProgram(glProgram);
+
+        glAttribs = {
+          home: gl.getAttribLocation(glProgram, 'a_home'),
+          meta: gl.getAttribLocation(glProgram, 'a_meta'),
+          color: gl.getAttribLocation(glProgram, 'a_color'),
+          flip: gl.getAttribLocation(glProgram, 'a_flip'),
+          rand: gl.getAttribLocation(glProgram, 'a_rand'),
+        };
+
+        glUniforms = {
+          resolution: gl.getUniformLocation(glProgram, 'u_resolution'),
+          dpr: gl.getUniformLocation(glProgram, 'u_dpr'),
+          time: gl.getUniformLocation(glProgram, 'u_time'),
+          stepCss: gl.getUniformLocation(glProgram, 'u_stepCss'),
+          pointSize: gl.getUniformLocation(glProgram, 'u_pointSize'),
+          revealProgress: gl.getUniformLocation(glProgram, 'u_revealProgress'),
+          parallax: gl.getUniformLocation(glProgram, 'u_parallax'),
+          pointer: gl.getUniformLocation(glProgram, 'u_pointer'),
+          pointerActive: gl.getUniformLocation(glProgram, 'u_pointerActive'),
+          cursorRadius: gl.getUniformLocation(glProgram, 'u_cursorRadius'),
+          colorMode: gl.getUniformLocation(glProgram, 'u_colorMode'),
+          zoom: gl.getUniformLocation(glProgram, 'u_zoom'),
+          zoomCenter: gl.getUniformLocation(glProgram, 'u_zoomCenter'),
+          shocks: gl.getUniformLocation(glProgram, 'u_shocks'),
+        };
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+        state.useWebGL = true;
+      }
+
+      function disposeWebGLBuffers() {
+        if (!gl || !glBuffers) return;
+        Object.values(glBuffers).forEach((buf) => {
+          if (buf) gl.deleteBuffer(buf);
+        });
+        glBuffers = null;
+      }
+
+      function uploadWebGLBuffers() {
+        if (!state.useWebGL || state.count === 0) return;
+
+        disposeWebGLBuffers();
+        glBuffers = {
+          home: gl.createBuffer(),
+          meta: gl.createBuffer(),
+          color: gl.createBuffer(),
+          flip: gl.createBuffer(),
+          rand: gl.createBuffer(),
+        };
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.home);
+        gl.bufferData(gl.ARRAY_BUFFER, state.homeData, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.meta);
+        gl.bufferData(gl.ARRAY_BUFFER, state.metaData, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.color);
+        gl.bufferData(gl.ARRAY_BUFFER, state.colorData, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.flip);
+        gl.bufferData(gl.ARRAY_BUFFER, state.flipData, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.rand);
+        gl.bufferData(gl.ARRAY_BUFFER, state.randData, gl.STATIC_DRAW);
+      }
+
+      /* =======================================================================
+         ULTRA-FINE ANIMATED FILM GRAIN OVERLAY
+         ======================================================================= */
+      let grainFrame = 0;
+      const grainPatternCanvas = document.createElement('canvas');
+      const grainPatternCtx = grainPatternCanvas.getContext('2d');
+      grainPatternCanvas.width = 160;
+      grainPatternCanvas.height = 160;
+
+      function updateFilmGrain() {
+        grainFrame++;
+        if (grainFrame % 5 !== 0) return;
+
+        const w = grainPatternCanvas.width;
+        const h = grainPatternCanvas.height;
+        const imgData = grainPatternCtx.createImageData(w, h);
+        const data = imgData.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const v = (Math.random() * 255) | 0;
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+        grainPatternCtx.putImageData(imgData, 0, 0);
+
+        grainCtx.clearRect(0, 0, grainCanvas.width, grainCanvas.height);
+        const pattern = grainCtx.createPattern(grainPatternCanvas, 'repeat');
+        if (pattern) {
+          grainCtx.fillStyle = pattern;
+          grainCtx.fillRect(0, 0, grainCanvas.width, grainCanvas.height);
+        }
+      }
+
+      /* =======================================================================
+         IMAGE LOADING, ALPHA-BOUNDING-BOX CROPPING & MICRO-PARTICLE GENERATION
+         ======================================================================= */
+      function loadImageFromCandidates(index = 0) {
+        if (index >= IMAGE_CANDIDATES.length) {
+          statusText.textContent =
+            'Could not load the portrait image automatically. Select a portrait image to begin.';
+          statusToast.style.display = 'block';
+          return;
+        }
+
+        statusToast.style.display = 'none';
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          state.sourceImg = img;
+          buildPortraitAndParticles();
+          triggerReveal();
+        };
+        img.onerror = () => {
+          loadImageFromCandidates(index + 1);
+        };
+        img.src = IMAGE_CANDIDATES[index];
+      }
+
+      function loadCustomImage(src) {
+        statusToast.style.display = 'none';
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          state.sourceImg = img;
+          buildPortraitAndParticles();
+          triggerReveal();
+        };
+        img.onerror = () => {
+          statusText.textContent = 'Could not read the selected image.';
+          statusToast.style.display = 'block';
+        };
+        img.src = src;
+      }
+
+      function buildPortraitAndParticles() {
+        if (!state.sourceImg) return;
+
+        const img = state.sourceImg;
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+
+        // 1. Scan alpha channel to find tight silhouette bounding box
+        const scanCanvas = document.createElement('canvas');
+        scanCanvas.width = srcW;
+        scanCanvas.height = srcH;
+        const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+        scanCtx.drawImage(img, 0, 0, srcW, srcH);
+
+        let srcData;
+        try {
+          srcData = scanCtx.getImageData(0, 0, srcW, srcH).data;
+        } catch (err) {
+          statusText.textContent =
+            'Image pixel access was blocked by browser security. Please upload the image directly.';
+          statusToast.style.display = 'block';
+          return;
+        }
+
+        let minX = srcW;
+        let minY = srcH;
+        let maxX = 0;
+        let maxY = 0;
+        let foundOpaque = false;
+
+        for (let y = 0; y < srcH; y++) {
+          const rowOffset = y * srcW * 4;
+          for (let x = 0; x < srcW; x++) {
+            if (srcData[rowOffset + x * 4 + 3] > CONFIG.alphaBoundsThreshold) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              foundOpaque = true;
+            }
+          }
+        }
+
+        if (!foundOpaque) {
+          minX = 0;
+          minY = 0;
+          maxX = srcW - 1;
+          maxY = srcH - 1;
+        }
+
+        // 2. Compute tight cropped bounds & centered portrait placement inside viewport
+        const pad = 4;
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(srcW - 1, maxX + pad);
+        maxY = Math.min(srcH - 1, maxY + pad);
+
+        const cropW = Math.max(1, maxX - minX + 1);
+        const cropH = Math.max(1, maxY - minY + 1);
+
+        const topReserve = Math.max(24, state.height * 0.04);
+        const bottomReserve = Math.max(36, state.height * 0.055);
+        const sideMargin = Math.max(16, state.width * 0.04);
+        const availW = Math.max(120, state.width - sideMargin * 2);
+        const availH = Math.max(160, state.height - topReserve - bottomReserve);
+
+        const scale = Math.min(availW / cropW, availH / cropH);
+        const drawW = Math.max(1, Math.round(cropW * scale));
+        const drawH = Math.max(1, Math.round(cropH * scale));
+        const drawX = Math.round((state.width - drawW) * 0.5);
+        const drawY = Math.round(topReserve + (availH - drawH) * 0.5);
+
+        state.portraitRect = { x: drawX, y: drawY, w: drawW, h: drawH };
+
+        // 3. Build cropped offscreen photo canvases (display ghost glow + native hi-res sampler)
+        state.colorPhotoCanvas.width = drawW;
+        state.colorPhotoCanvas.height = drawH;
+        const colorCtx = state.colorPhotoCanvas.getContext('2d', { willReadFrequently: true });
+        colorCtx.clearRect(0, 0, drawW, drawH);
+        colorCtx.drawImage(img, minX, minY, cropW, cropH, 0, 0, drawW, drawH);
+
+        const dispPx = colorCtx.getImageData(0, 0, drawW, drawH).data;
+        state.monoPhotoCanvas.width = drawW;
+        state.monoPhotoCanvas.height = drawH;
+        const monoCtx = state.monoPhotoCanvas.getContext('2d');
+        const monoImgData = monoCtx.createImageData(drawW, drawH);
+        const mpx = monoImgData.data;
+
+        for (let i = 0; i < dispPx.length; i += 4) {
+          const a = dispPx[i + 3];
+          if (a === 0) continue;
+          const l = (0.299 * dispPx[i] + 0.587 * dispPx[i + 1] + 0.114 * dispPx[i + 2]) / 255;
+          const boosted = Math.min(255, Math.pow(l, 0.86) * 255);
+          mpx[i] = Math.min(255, boosted * 1.02);
+          mpx[i + 1] = boosted;
+          mpx[i + 2] = Math.min(255, boosted * 0.97);
+          mpx[i + 3] = a;
+        }
+        monoCtx.putImageData(monoImgData, 0, 0);
+
+        // Full-detail high-resolution sampling buffer (up to native crop resolution)
+        // so sub-CSS-pixel particles preserve eyelashes, glasses, tilak & kurta embroidery
+        const hiResScale = Math.min(3.5, Math.max(1, Math.min(cropW / drawW, cropH / drawH)));
+        const sampleW = Math.max(drawW, Math.min(1600, Math.round(drawW * hiResScale)));
+        const sampleH = Math.max(drawH, Math.min(2200, Math.round(drawH * hiResScale)));
+
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = sampleW;
+        sampleCanvas.height = sampleH;
+        const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+        sampleCtx.imageSmoothingEnabled = true;
+        sampleCtx.imageSmoothingQuality = 'high';
+        sampleCtx.drawImage(img, minX, minY, cropW, cropH, 0, 0, sampleW, sampleH);
+
+        const px = sampleCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+        // Precompute full-resolution luminance buffer for crisp 3x3 unsharp local contrast
+        const lumBuf = new Float32Array(sampleW * sampleH);
+        for (let i = 0, pIdx = 0; i < px.length; i += 4, pIdx++) {
+          lumBuf[pIdx] = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+        }
+
+        // 4. Compute sub-CSS-pixel microscopic grid step based on active Density Preset
+        const preset = DENSITY_PRESETS[state.densityIdx];
+        const isMobile = state.width < 680;
+        let step = isMobile ? preset.stepMobile : preset.stepDesktop;
+        const maxParticles = isMobile ? preset.maxMobile : preset.maxDesktop;
+
+        // Estimate silhouette CSS area to guard against exceeding GPU budget
+        let opaqueProbes = 0;
+        const probeStep = 4;
+        for (let y = 0; y < drawH; y += probeStep) {
+          for (let x = 0; x < drawW; x += probeStep) {
+            if (dispPx[(y * drawW + x) * 4 + 3] > CONFIG.alphaSampleThreshold) {
+              opaqueProbes++;
+            }
+          }
+        }
+        const estimatedArea = opaqueProbes * probeStep * probeStep;
+        if (estimatedArea / (step * step) > maxParticles) {
+          step = Math.sqrt(estimatedArea / maxParticles);
+        }
+
+        state.stepCss = step;
+        state.pointSizeCss = Math.max(0.30, Math.min(6.0, step * preset.sizeMult));
+
+        // 5. First pass: count exact particles across the sub-pixel portrait grid
+        const cols = Math.floor(drawW / step);
+        const rows = Math.floor(drawH / step);
+        const sxRatio = sampleW / drawW;
+        const syRatio = sampleH / drawH;
+        let count = 0;
+
+        for (let r = 0; r < rows; r++) {
+          const cy = (r + 0.5) * step;
+          const sy = Math.min(sampleH - 1, Math.floor(cy * syRatio));
+          const rowOff = sy * sampleW * 4;
+          for (let c = 0; c < cols; c++) {
+            const cx = (c + 0.5) * step;
+            const sx = Math.min(sampleW - 1, Math.floor(cx * sxRatio));
+            if (px[rowOff + sx * 4 + 3] > CONFIG.alphaSampleThreshold) {
+              count++;
+            }
+          }
+        }
+
+        state.count = count;
+        state.homeData = new Float32Array(count * 2);
+        state.metaData = new Float32Array(count * 4);
+        state.colorData = new Float32Array(count * 4);
+        state.flipData = new Float32Array(count * 2);
+        state.randData = new Float32Array(count * 2);
+
+        // Update subtle particle count readout
+        if (count >= 1000000) {
+          bitsReadout.textContent = `${(count / 1000000).toFixed(2)}M bits`;
+        } else if (count >= 1000) {
+          bitsReadout.textContent = `${Math.round(count / 1000)}k bits`;
+        } else {
+          bitsReadout.textContent = `${count} bits`;
+        }
+
+        // 6. Second pass: populate static GPU buffers from hi-res unsharp-enhanced pixels
+        let idxP = 0;
+        const unsharpAmount = 0.68;
+
+        for (let r = 0; r < rows; r++) {
+          const cy = (r + 0.5) * step;
+          const sy = Math.min(sampleH - 1, Math.floor(cy * syRatio));
+          const rowOff = sy * sampleW * 4;
+          const normRow = cy / drawH;
+
+          for (let c = 0; c < cols; c++) {
+            const cx = (c + 0.5) * step;
+            const sx = Math.min(sampleW - 1, Math.floor(cx * sxRatio));
+            const off = rowOff + sx * 4;
+            const alpha = px[off + 3];
+            if (alpha <= CONFIG.alphaSampleThreshold) continue;
+
+            const red = px[off] / 255;
+            const green = px[off + 1] / 255;
+            const blue = px[off + 2] / 255;
+
+            // Fast 3x3 hi-res local-contrast unsharp boost for razor-sharp features
+            const pIdx = sy * sampleW + sx;
+            const centerLum = lumBuf[pIdx];
+            let enhancedLum = centerLum;
+            if (sx > 0 && sx < sampleW - 1 && sy > 0 && sy < sampleH - 1) {
+              const avgNeighbor =
+                (lumBuf[pIdx - 1] +
+                  lumBuf[pIdx + 1] +
+                  lumBuf[pIdx - sampleW] +
+                  lumBuf[pIdx + sampleW]) *
+                0.25;
+              enhancedLum = Math.max(
+                0,
+                Math.min(1, centerLum + (centerLum - avgNeighbor) * unsharpAmount)
+              );
+            }
+
+            const contrastLum = Math.pow(enhancedLum, 0.80);
+            const baseAlpha = Math.min(1, 0.12 + contrastLum * 0.88) * (alpha / 255);
+
+            const i2 = idxP * 2;
+            const i4 = idxP * 4;
+
+            state.homeData[i2] = drawX + cx;
+            state.homeData[i2 + 1] = drawY + cy;
+
+            // 3D z-relief derived from luminance + subtle organic depth jitter
+            const z = (contrastLum - 0.35) * 1.25 + (Math.random() - 0.5) * 0.14;
+            state.metaData[i4] = z;
+            state.metaData[i4 + 1] = contrastLum;
+            state.metaData[i4 + 2] = normRow;
+            state.metaData[i4 + 3] = Math.random() * Math.PI * 2;
+
+            state.colorData[i4] = red;
+            state.colorData[i4 + 1] = green;
+            state.colorData[i4 + 2] = blue;
+            state.colorData[i4 + 3] = baseAlpha;
+
+            // Organic staggered binary flip rate (0.55 to 2.95 flips/sec)
+            state.flipData[i2] = 0.55 + Math.random() * 2.4;
+            state.flipData[i2 + 1] = Math.random() * 0.16;
+
+            // Per-particle GPU scatter randomness
+            state.randData[i2] = (Math.random() - 0.5) * 2.0;
+            state.randData[i2 + 1] = 0.5 + Math.random();
+
+            idxP++;
+          }
+        }
+
+        // Default zoom center to portrait center
+        state.targetZoomCenterX = drawX + drawW * 0.5;
+        state.targetZoomCenterY = drawY + drawH * 0.5;
+        state.zoomCenterX = state.targetZoomCenterX;
+        state.zoomCenterY = state.targetZoomCenterY;
+
+        uploadWebGLBuffers();
+      }
+
+      /* =======================================================================
+         OPENING REVEAL, MULTI-SHOCKWAVE SCATTER & ZOOM HELPERS
+         ======================================================================= */
+      function triggerReveal() {
+        const nowSec = performance.now() * 0.001;
+        state.revealStartSec = nowSec;
+        state.revealProgress = 0;
+        state.photoOpacityCurrent = 0;
+        for (let i = 0; i < MAX_SHOCKS; i++) {
+          state.shocks[i].startSec = -999;
+        }
+      }
+
+      function triggerScatter(clientX, clientY) {
+        if (state.count === 0) return;
+        markInteracted();
+
+        // Convert clicked screen coordinate back into unzoomed portrait space
+        const unzoomedX = (clientX - state.zoomCenterX) / state.zoom + state.zoomCenterX;
+        const unzoomedY = (clientY - state.zoomCenterY) / state.zoom + state.zoomCenterY;
+
+        const slot = state.shocks[state.nextShockIdx];
+        slot.x = unzoomedX;
+        slot.y = unzoomedY;
+        slot.startSec = performance.now() * 0.001;
+        state.nextShockIdx = (state.nextShockIdx + 1) % MAX_SHOCKS;
+      }
+
+      function setZoom(newZoom, focusX, focusY) {
+        const clamped = Math.max(CONFIG.minZoom, Math.min(CONFIG.maxZoom, newZoom));
+        state.targetZoom = clamped;
+
+        if (clamped <= 1.02) {
+          state.targetZoom = 1.0;
+          state.targetZoomCenterX =
+            state.portraitRect.w > 0
+              ? state.portraitRect.x + state.portraitRect.w * 0.5
+              : state.width * 0.5;
+          state.targetZoomCenterY =
+            state.portraitRect.h > 0
+              ? state.portraitRect.y + state.portraitRect.h * 0.5
+              : state.height * 0.5;
+        } else if (typeof focusX === 'number' && typeof focusY === 'number') {
+          state.targetZoomCenterX = focusX;
+          state.targetZoomCenterY = focusY;
+        }
+
+        zoomLabel.textContent = `${state.targetZoom.toFixed(1)}x`;
+      }
+
+      function markInteracted() {
+        if (!state.hasInteracted) {
+          state.hasInteracted = true;
+          hintBar.classList.add('faded');
+        }
+      }
+
+      /* =======================================================================
+         MAIN 60FPS ANIMATION LOOP (ZERO PER-PARTICLE CPU WORK)
+         ======================================================================= */
+      const shockUniformArray = new Float32Array(MAX_SHOCKS * 3);
+
+      function animate(now) {
+        const timeSec = now * 0.001;
+
+        // 1. Smooth 3D perspective tilt & depth parallax
+        state.smoothNormX += (state.normX - state.smoothNormX) * CONFIG.mouseLerp;
+        state.smoothNormY += (state.normY - state.smoothNormY) * CONFIG.mouseLerp;
+
+        const rotY = state.smoothNormX * CONFIG.tiltMaxDeg;
+        const rotX = -state.smoothNormY * CONFIG.tiltMaxDeg;
+        stageEl.style.transform = `rotateX(${rotX.toFixed(3)}deg) rotateY(${rotY.toFixed(3)}deg)`;
+
+        // 2. Smooth interactive zoom interpolation
+        state.zoom += (state.targetZoom - state.zoom) * CONFIG.zoomLerp;
+        state.zoomCenterX += (state.targetZoomCenterX - state.zoomCenterX) * CONFIG.zoomLerp;
+        state.zoomCenterY += (state.targetZoomCenterY - state.zoomCenterY) * CONFIG.zoomLerp;
+
+        // 3. Reveal progress & active shockwaves
+        state.revealProgress = Math.min(
+          1,
+          (timeSec - state.revealStartSec) / CONFIG.revealDurationSec
+        );
+
+        let maxShockActivity = 0;
+        for (let i = 0; i < MAX_SHOCKS; i++) {
+          const dt = timeSec - state.shocks[i].startSec;
+          shockUniformArray[i * 3] = state.shocks[i].x;
+          shockUniformArray[i * 3 + 1] = state.shocks[i].y;
+          shockUniformArray[i * 3 + 2] = dt >= 0 && dt < CONFIG.shockDurationSec ? dt : -1.0;
+          if (dt >= 0 && dt < 1.35) {
+            maxShockActivity = Math.max(maxShockActivity, 1.0 - dt / 1.35);
+          }
+        }
+
+        // 4. Render very subtle synchronized-3D ghost portrait glow on #photo-canvas
+        photoCtx.fillStyle = '#000000';
+        photoCtx.fillRect(0, 0, state.width, state.height);
+
+        const targetPhotoOpacity =
+          CONFIG.photoBaseOpacity *
+          Math.pow(state.revealProgress, 1.4) *
+          (1.0 - maxShockActivity * 0.85);
+        state.photoOpacityCurrent += (targetPhotoOpacity - state.photoOpacityCurrent) * 0.07;
+
+        if (state.photoOpacityCurrent > 0.003 && state.portraitRect.w > 0) {
+          const baseCanvas =
+            state.colorModeIdx === 0 ? state.monoPhotoCanvas : state.colorPhotoCanvas;
+          const pr = state.portraitRect;
+          const basePx = state.smoothNormX * (CONFIG.parallaxStrength * 0.16);
+          const basePy = state.smoothNormY * (CONFIG.parallaxStrength * 0.16);
+
+          photoCtx.save();
+          photoCtx.globalAlpha = state.photoOpacityCurrent;
+          photoCtx.translate(state.zoomCenterX, state.zoomCenterY);
+          photoCtx.scale(state.zoom, state.zoom);
+          photoCtx.translate(-state.zoomCenterX, -state.zoomCenterY);
+
+          if (state.revealProgress < 1) {
+            photoCtx.beginPath();
+            photoCtx.rect(0, 0, state.width, pr.y + pr.h * state.revealProgress);
+            photoCtx.clip();
+          }
+          photoCtx.drawImage(baseCanvas, pr.x + basePx, pr.y + basePy, pr.w, pr.h);
+          photoCtx.restore();
+        }
+
+        // 5. Render 150k-350k+ microscopic SDF binary digits on GPU
+        if (state.useWebGL && state.count > 0 && glBuffers) {
+          gl.viewport(0, 0, binaryCanvas.width, binaryCanvas.height);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+
+          gl.useProgram(glProgram);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.home);
+          gl.enableVertexAttribArray(glAttribs.home);
+          gl.vertexAttribPointer(glAttribs.home, 2, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.meta);
+          gl.enableVertexAttribArray(glAttribs.meta);
+          gl.vertexAttribPointer(glAttribs.meta, 4, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.color);
+          gl.enableVertexAttribArray(glAttribs.color);
+          gl.vertexAttribPointer(glAttribs.color, 4, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.flip);
+          gl.enableVertexAttribArray(glAttribs.flip);
+          gl.vertexAttribPointer(glAttribs.flip, 2, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffers.rand);
+          gl.enableVertexAttribArray(glAttribs.rand);
+          gl.vertexAttribPointer(glAttribs.rand, 2, gl.FLOAT, false, 0, 0);
+
+          gl.uniform2f(glUniforms.resolution, state.width, state.height);
+          gl.uniform1f(glUniforms.dpr, state.dpr);
+          gl.uniform1f(glUniforms.time, timeSec);
+          gl.uniform1f(glUniforms.stepCss, state.stepCss);
+          gl.uniform1f(glUniforms.pointSize, state.pointSizeCss);
+          gl.uniform1f(glUniforms.revealProgress, state.revealProgress);
+          gl.uniform2f(
+            glUniforms.parallax,
+            state.smoothNormX * CONFIG.parallaxStrength,
+            state.smoothNormY * CONFIG.parallaxStrength
+          );
+          gl.uniform2f(glUniforms.pointer, state.pointerX, state.pointerY);
+          gl.uniform1f(glUniforms.pointerActive, state.pointerInside ? 1.0 : 0.0);
+          gl.uniform1f(glUniforms.cursorRadius, CONFIG.cursorBoostRadius);
+          gl.uniform1i(glUniforms.colorMode, state.colorModeIdx);
+          gl.uniform1f(glUniforms.zoom, state.zoom);
+          gl.uniform2f(glUniforms.zoomCenter, state.zoomCenterX, state.zoomCenterY);
+          gl.uniform3fv(glUniforms.shocks, shockUniformArray);
+
+          gl.drawArrays(gl.POINTS, 0, state.count);
+        } else if (fallbackCtx && state.count > 0) {
+          renderCanvas2DFallback(timeSec);
+        }
+
+        // 6. Update subtle film grain overlay
+        updateFilmGrain();
+
+        requestAnimationFrame(animate);
+      }
+
+      /**
+       * Graceful Canvas2D fallback if WebGL is unavailable on a device.
+       */
+      function renderCanvas2DFallback(timeSec) {
+        fallbackCtx.clearRect(0, 0, state.width, state.height);
+        fallbackCtx.font = `700 ${Math.max(4, Math.round(state.pointSizeCss * state.zoom))}px 'JetBrains Mono', monospace`;
+        fallbackCtx.textAlign = 'center';
+        fallbackCtx.textBaseline = 'middle';
+
+        const px = state.smoothNormX * CONFIG.parallaxStrength;
+        const py = state.smoothNormY * CONFIG.parallaxStrength;
+        const stride = Math.max(1, Math.floor(state.count / 12000));
+
+        for (let i = 0; i < state.count; i += stride) {
+          const i4 = i * 4;
+          const normRow = state.metaData[i4 + 2];
+          const jitter = state.flipData[i * 2 + 1];
+          const localReveal = Math.max(
+            0,
+            Math.min(1, (state.revealProgress - (normRow * 0.76 + jitter)) / 0.24)
+          );
+          if (localReveal <= 0.01) continue;
+
+          const z = state.metaData[i4];
+          const lum = state.metaData[i4 + 1];
+          const phase = state.metaData[i4 + 3];
+          const flipRate = state.flipData[i * 2];
+          const digit = Math.floor(timeSec * flipRate + phase) % 2 === 0 ? '0' : '1';
+          const alpha = state.colorData[i4 + 3] * localReveal;
+
+          if (state.colorModeIdx === 0) {
+            const s = Math.round(175 + lum * 80);
+            fallbackCtx.fillStyle = `rgba(${s},${s},${Math.min(255, s + 6)},${alpha.toFixed(2)})`;
+          } else {
+            const r = Math.round(state.colorData[i4] * 255);
+            const g = Math.round(state.colorData[i4 + 1] * 255);
+            const b = Math.round(state.colorData[i4 + 2] * 255);
+            fallbackCtx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(2)})`;
+          }
+          const hx = state.homeData[i * 2] + px * z;
+          const hy = state.homeData[i * 2 + 1] + py * z;
+          const zx = (hx - state.zoomCenterX) * state.zoom + state.zoomCenterX;
+          const zy = (hy - state.zoomCenterY) * state.zoom + state.zoomCenterY;
+          fallbackCtx.fillText(digit, zx, zy);
+        }
+      }
+
+      /* =======================================================================
+         RESPONSIVE RESIZE & HIGH-DPI SETUP
+         ======================================================================= */
+      let resizeTimer = null;
+
+      function resizeCanvases() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+        photoCanvas.width = Math.floor(state.width * state.dpr);
+        photoCanvas.height = Math.floor(state.height * state.dpr);
+        photoCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        binaryCanvas.width = Math.floor(state.width * state.dpr);
+        binaryCanvas.height = Math.floor(state.height * state.dpr);
+        if (!state.useWebGL && fallbackCtx) {
+          fallbackCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        }
+
+        grainCanvas.width = state.width;
+        grainCanvas.height = state.height;
+      }
+
+      window.addEventListener('resize', () => {
+        resizeCanvases();
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (state.sourceImg) {
+            buildPortraitAndParticles();
+          }
+        }, 140);
+      });
+
+      /* =======================================================================
+         POINTER, TOUCH & CONTROL INTERACTIONS
+         ======================================================================= */
+      function updatePointer(clientX, clientY) {
+        state.pointerX = clientX;
+        state.pointerY = clientY;
+        state.normX = (clientX / state.width) * 2 - 1;
+        state.normY = (clientY / state.height) * 2 - 1;
+        state.pointerInside = true;
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        updatePointer(e.clientX, e.clientY);
+      });
+
+      window.addEventListener('mouseleave', () => {
+        state.pointerInside = false;
+        state.normX = 0;
+        state.normY = 0;
+      });
+
+      binaryCanvas.addEventListener('click', (e) => {
+        triggerScatter(e.clientX, e.clientY);
+      });
+
+      // Mouse-wheel smooth zoom (up to 4x) to inspect microscopic 0/1 digits
+      binaryCanvas.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          markInteracted();
+          const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+          setZoom(state.targetZoom * factor, e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+
+      // Touch drag for 3D tilt, pinch for zoom, tap for scatter
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchMoved = false;
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1;
+
+      binaryCanvas.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length === 2) {
+            touchMoved = true;
+            pinchStartDist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+            pinchStartZoom = state.targetZoom;
+          } else if (e.touches.length === 1) {
+            const t = e.touches[0];
+            touchStartX = t.clientX;
+            touchStartY = t.clientY;
+            touchMoved = false;
+            updatePointer(t.clientX, t.clientY);
+          }
+        },
+        { passive: true }
+      );
+
+      binaryCanvas.addEventListener(
+        'touchmove',
+        (e) => {
+          if (e.touches.length === 2 && pinchStartDist > 0) {
+            const dist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+            const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+            const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+            setZoom(pinchStartZoom * (dist / pinchStartDist), midX, midY);
+          } else if (e.touches.length === 1) {
+            const t = e.touches[0];
+            if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
+              touchMoved = true;
+            }
+            updatePointer(t.clientX, t.clientY);
+          }
+        },
+        { passive: true }
+      );
+
+      binaryCanvas.addEventListener(
+        'touchend',
+        (e) => {
+          if (e.touches.length === 0) {
+            if (!touchMoved) {
+              triggerScatter(touchStartX, touchStartY);
+            }
+            pinchStartDist = 0;
+            state.pointerInside = false;
+            state.normX = 0;
+            state.normY = 0;
+          }
+        },
+        { passive: true }
+      );
+
+      // Controls
+      btnMode.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.colorModeIdx = (state.colorModeIdx + 1) % COLOR_MODES.length;
+        modeLabel.textContent = COLOR_MODES[state.colorModeIdx].label;
+      });
+
+      btnDensity.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.densityIdx = (state.densityIdx + 1) % DENSITY_PRESETS.length;
+        densityLabel.textContent = DENSITY_PRESETS[state.densityIdx].label;
+        if (state.sourceImg) {
+          buildPortraitAndParticles();
+        }
+      });
+
+      btnZoom.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const fx =
+          state.portraitRect.w > 0
+            ? state.portraitRect.x + state.portraitRect.w * 0.5
+            : state.width * 0.5;
+        const fy =
+          state.portraitRect.h > 0
+            ? state.portraitRect.y + state.portraitRect.h * 0.34
+            : state.height * 0.42;
+
+        if (state.targetZoom < 2.0) {
+          setZoom(4.0, fx, fy);
+        } else if (state.targetZoom < 6.0) {
+          setZoom(8.5, fx, fy);
+        } else {
+          setZoom(1.0);
+        }
+      });
+
+      btnReplay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerReveal();
+      });
+
+      btnUpload.addEventListener('click', (e) => {
+        e.stopPropagation();
+        photoUpload.click();
+      });
+
+      statusUploadBtn.addEventListener('click', () => {
+        photoUpload.click();
+      });
+
+      photoUpload.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          if (ev.target && typeof ev.target.result === 'string') {
+            loadCustomImage(ev.target.result);
+          }
+        };
+        reader.readAsDataURL(file);
+        photoUpload.value = '';
+      });
+
+      /* =======================================================================
+         INITIALIZATION
+         ======================================================================= */
+      window.addEventListener('load', () => {
+        initWebGL();
+        resizeCanvases();
+        loadImageFromCandidates(0);
+        requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+</body>
+</html>
